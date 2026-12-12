@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Windows installer checks that the tray starts before updating sign-in
+  settings. It detects redirected installs and restores the previous executable
+  if Windows blocks an upgrade.
+
 - Android 0.2.1 installs alongside older previews, including previews signed
   on another machine. Both native libraries now use 16 KB ELF alignment.
 

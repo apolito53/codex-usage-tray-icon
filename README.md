@@ -173,9 +173,16 @@ cd codex-usage-tray-icon
 .\install.ps1
 ```
 
-The installer builds the app, copies it to
-`%LOCALAPPDATA%\Programs\CodexUsageTray`, registers it to start with Windows,
-and launches it.
+The installer rebuilds the app in your checkout and installs it in
+`%LOCALAPPDATA%\Programs\CodexUsageTray`. It checks that the tray stays
+running through Explorer before registering it to start at sign-in.
+Use `.\install.ps1 -NoStartup` to launch it with automatic startup disabled.
+
+To repair a missing tray after sign-in, rerun `.\install.ps1` from the
+checkout in a desktop PowerShell window. If a packaged terminal redirects
+the install into its private cache, the installer stops before replacing
+the app. If Windows blocks an in-place upgrade, the installer restores the
+previous executable and tries to restart it if it was running.
 
 Windows decides whether a new notification icon appears directly beside the
 clock or under the `^` overflow menu. If it lands in overflow, drag it onto the
@@ -241,8 +248,13 @@ ${XDG_STATE_HOME:-~/.local/state}/codex-usage-tray/usage-tray.log
 The app refreshes immediately on launch, then every minute on Ubuntu or every
 five minutes on Windows. Manual refresh is available from the tray menu.
 
-On Windows, to start the installed copy from a terminal or coding agent, run
-`./start.ps1`.
+On Windows, run `.\start.ps1` to start the installed copy without changing
+the startup setting. If the launch fails before the tray writes a log entry,
+check **Event Viewer → Applications and Services Logs → Microsoft → Windows
+→ CodeIntegrity → Operational** for event **3077** naming `CodexUsageTray.exe`
+at the time of the attempt. Windows can block an unsigned build even when
+the sign-in entry is correct. A local rebuild remains unsigned.
+
 The launcher resolves the EXE's physical backing path and asks the existing
 Explorer desktop to start it, then verifies that it is outside the terminal's
 Windows job (other Windows jobs may be used by the desktop).
@@ -263,6 +275,7 @@ exit is logged separately from a refresh failure.
 
 ## Planning
 
+- [Codebase and test commands](CODEBASE_INDEX.md#common-commands) - Windows and Ubuntu checks.
 - [Current handoff](WORKING_MEMORY.md) - implementation state and verification.
 - [Durable project notes](CRYSTALIZED_MEMORY.md) - protocol and integration constraints.
 - [Actionable work](TODO.md) - concrete, current tasks.

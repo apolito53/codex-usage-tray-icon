@@ -22,5 +22,7 @@
 - Free reset credits are a separate top-level `rateLimitResetCredits` summary.
 - Successful missing credit data clears a prior balance to unavailable. Failed
   requests retain the last complete snapshot with offline/stale indicators.
-- Preserve the physical-path desktop launcher and real Windows startup
-  registration described in README.md; MSIX AppData can be redirected.
+- Keep the [Windows launcher](README.md#diagnostics) independent of the
+  terminal job. Check actual writes for MSIX redirection and verify the tray
+  before changing desktop startup. A correct Run value can still point at
+  a build blocked by Windows Code Integrity.

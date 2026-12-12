@@ -116,7 +116,8 @@ namespace CodexUsageTray
             };
             _notifyIcon.MouseClick += OnTrayMouseClick;
 
-            _startupItem.Checked = StartupRegistration.IsEnabled();
+            // The installer registers startup only after verifying the running tray.
+            menu.Opening += delegate { _startupItem.Checked = StartupRegistration.IsEnabled(); };
 
             _refreshTimer = new Timer
             {

@@ -8,75 +8,88 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $buildScript = Join-Path $projectRoot 'build.ps1'
 $builtExecutable = Join-Path $projectRoot 'bin\CodexUsageTray.exe'
-$installRoot = Join-Path $env:LOCALAPPDATA 'Programs\CodexUsageTray'
+$installRoot = Join-Path ([System.IO.Path]::GetFullPath($env:LOCALAPPDATA)) 'Programs\CodexUsageTray'
 $installedExecutable = Join-Path $installRoot 'CodexUsageTray.exe'
-$runKeyPath = 'Software\Microsoft\Windows\CurrentVersion\Run'
-$runValueName = 'CodexUsageTray'
+$startScript = Join-Path $projectRoot 'start.ps1'
+$sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+
+function Get-InstalledTrayProcess {
+    Get-CimInstance Win32_Process -Filter "Name = 'CodexUsageTray.exe' AND SessionId = $sessionId" |
+        Where-Object { $_.ExecutablePath -eq $installedExecutable }
+}
 
 & $buildScript
 
 if (-not ('CodexUsageTrayDesktop' -as [type])) {
     Add-Type -Path (Join-Path $projectRoot 'scripts\DesktopLaunch.cs')
 }
-$existingPhysicalExecutable = if (Test-Path -LiteralPath $installedExecutable) {
-    [CodexUsageTrayDesktop]::ResolvePhysicalPath($installedExecutable)
-} else { $installedExecutable }
 
-$resolvedLocalAppData = [System.IO.Path]::GetFullPath($env:LOCALAPPDATA)
-$resolvedInstallRoot = [System.IO.Path]::GetFullPath($installRoot)
+# Stage a real write before stopping the tray. An MSIX shell can read an
+# existing desktop file but redirect new writes to its private LocalCache.
+New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
+$staged = Join-Path $installRoot ([System.IO.Path]::GetRandomFileName())
+$backup = "$staged.bak"
+$updating = Test-Path -LiteralPath $installedExecutable -PathType Leaf
+$installed = $false
+try {
+    Copy-Item -LiteralPath $builtExecutable -Destination $staged
+    if ($installRoot -like '*\Packages\*\LocalCache\Local\Programs\CodexUsageTray' -or
+        [CodexUsageTrayDesktop]::ResolvePhysicalPath($staged) -ne $staged -or
+        ($updating -and [CodexUsageTrayDesktop]::ResolvePhysicalPath($installedExecutable) -ne $installedExecutable)) {
+        throw "The install path is redirected. Run .\install.ps1 from a desktop PowerShell window outside the packaged terminal."
+    }
 
-if (-not $resolvedInstallRoot.StartsWith($resolvedLocalAppData, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to install outside LOCALAPPDATA: $resolvedInstallRoot"
-}
-
-# Stop only an earlier installed copy at the exact destination path. Other
-# processes with the same filename are not ours to touch.
-Get-CimInstance Win32_Process -Filter "Name = 'CodexUsageTray.exe'" |
-    Where-Object {
-        $_.ExecutablePath -and
-        [System.IO.Path]::GetFullPath($_.ExecutablePath).Equals(
-            [System.IO.Path]::GetFullPath($existingPhysicalExecutable),
-            [System.StringComparison]::OrdinalIgnoreCase)
-    } |
-    ForEach-Object {
-        $processId = $_.ProcessId
-        Stop-Process -Id $processId -Force
-
-        # Stop-Process can return before Windows releases the executable
-        # image. Wait briefly so an in-place update cannot race Copy-Item.
-        $exitDeadline = [DateTime]::UtcNow.AddSeconds(5)
-        while (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
-            if ([DateTime]::UtcNow -ge $exitDeadline) {
-                throw "The installed tray process did not exit within five seconds."
-            }
-
-            Start-Sleep -Milliseconds 100
+    $running = @(Get-InstalledTrayProcess)
+    foreach ($tray in $running) {
+        Stop-Process -Id $tray.ProcessId -Force
+        Wait-Process -Id $tray.ProcessId -Timeout 5 -ErrorAction SilentlyContinue
+        if (Get-Process -Id $tray.ProcessId -ErrorAction SilentlyContinue) {
+            throw 'The installed tray process did not exit within five seconds.'
         }
     }
 
-New-Item -ItemType Directory -Path $installRoot -Force | Out-Null
-Copy-Item -LiteralPath $builtExecutable -Destination $installedExecutable -Force
+    if ($updating) {
+        [System.IO.File]::Replace($staged, $installedExecutable, $backup)
+    } else {
+        [System.IO.File]::Move($staged, $installedExecutable)
+    }
+    $installed = $true
 
+    $startupMode = if ($NoStartup) { 'Disable' } else { 'Enable' }
+    & $startScript -ExecutablePath $installedExecutable -StartupMode $startupMode
+}
+catch {
+    # A blocked replacement at the same path would break the previous Run
+    # command too. Never swap files under a live process on a registry error.
+    if ($installed -and -not (Get-InstalledTrayProcess)) {
+        if ($updating) {
+            [System.IO.File]::Replace($backup, $installedExecutable, $staged)
+            Write-Warning 'Restored the previous tray executable.'
+            if ($running.Count) {
+                try { & $startScript -ExecutablePath $installedExecutable }
+                catch { Write-Warning "Could not restart the previous tray: $_" }
+            }
+        } else {
+            Remove-Item -LiteralPath $installedExecutable -Force
+        }
+    }
+    throw
+}
+finally {
+    if (Test-Path -LiteralPath $staged) {
+        Remove-Item -LiteralPath $staged -Force
+    }
+}
+
+if (Test-Path -LiteralPath $backup) {
+    Remove-Item -LiteralPath $backup -Force
+}
 $pdbPath = [System.IO.Path]::ChangeExtension($builtExecutable, '.pdb')
 if (Test-Path -LiteralPath $pdbPath) {
     Copy-Item -LiteralPath $pdbPath -Destination $installRoot -Force
 }
 
-$runKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($runKeyPath)
-try {
-    # Remove the older possibly virtualized registration. The desktop
-    # launcher registers its physical path in the real user's key below.
-    $runKey.DeleteValue($runValueName, $false)
-}
-finally {
-    $runKey.Dispose()
-}
-
-$startupMode = if ($NoStartup) { 'Disable' } else { 'Enable' }
-& (Join-Path $projectRoot 'start.ps1') -ExecutablePath $installedExecutable -StartupMode $startupMode
-
-$physicalInstalledExecutable = [CodexUsageTrayDesktop]::ResolvePhysicalPath($installedExecutable)
-Write-Host "Installed and launched $physicalInstalledExecutable"
+Write-Host "Installed and launched $installedExecutable"
 if ($NoStartup) {
     Write-Host 'Start with Windows: off'
 }

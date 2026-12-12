@@ -43,10 +43,11 @@
 - `src/StartupRegistration.cs` - manages the current-user Run registry value.
 - `src/AppLog.cs` - bounded local diagnostic logging without raw server
   payloads or credentials.
-- `start.ps1` and `scripts/DesktopLaunch.cs` - resolve the physical backing
-  EXE and launch through the existing Explorer desktop, avoiding MSIX AppData
-  redirection and inherited process jobs. The launcher updates and verifies the
-  real desktop startup key through Windows' registry provider.
+- `install.ps1` - checks for redirected writes and restores the previous
+  executable if a replacement cannot start.
+- `start.ps1`, `scripts/StartDesktopTray.ps1` and `scripts/DesktopLaunch.cs` -
+  resolve the physical executable and verify an independent tray in the
+  current Explorer session before updating the desktop startup key.
 
 ## Common commands
 
@@ -61,13 +62,18 @@ python3 -m unittest discover -s tests -v
 python3 tests/smoke_charts.py /tmp/codex-chart-smoke
 ```
 
-Windows:
+Run the Windows checks in Windows PowerShell 5.1. The startup tests use
+temporary files and simulate Explorer, processes and the registry. The
+credits test exercises the built tray's usage parser, icons and menus.
 
 ```powershell
 .\build.ps1
-.\install.ps1
-.\uninstall.ps1
+.\tests\test_windows_credits.ps1
+.\tests\test_windows_startup.ps1
 ```
+
+Run `.\install.ps1` for a live [Windows installation or repair](README.md#install-on-windows).
+Run `.\uninstall.ps1` to [remove the tray](README.md#uninstall).
 
 ## Sharp edges
 

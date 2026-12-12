@@ -1,5 +1,14 @@
 # Current handoff
 
+The [Windows installer](README.md#install-on-windows) now checks the install
+location and verifies the launch before changing sign-in settings. Windows
+tests cover redirected writes, blocked launches and rollback. Explorer launch
+was checked against an existing tray. Windows accepted one local build and
+blocked a later unsigned build during testing. The installer cannot guarantee
+code signing trust. A fresh Windows sign-in remains untested.
+The desktop tray has rolling logs. Local development still needs a bounded
+log collector with health and recent-event queries.
+
 **Allowance Meter 0.3.0** (version code 5, `com.apolito.allowancemeter`)
 is prepared for Google Play. It has not been uploaded or submitted.
 The [store listing, screenshots and app-access instructions](android/play/README.md)

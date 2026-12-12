@@ -11,6 +11,9 @@ on:
       - 'linux/**'
       - 'tests/**'
       - 'build.ps1'
+      - 'install.ps1'
+      - 'start.ps1'
+      - 'scripts/**'
       - '.github/workflows/desktop-tray.yml'
 
 jobs:
@@ -31,3 +34,6 @@ jobs:
       - name: Exercise Windows usage parsing and tray menu
         shell: powershell
         run: .\tests\test_windows_credits.ps1
+      - name: Exercise Windows install and startup recovery
+        shell: powershell
+        run: .\tests\test_windows_startup.ps1

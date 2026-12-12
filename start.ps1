@@ -21,10 +21,12 @@ if ($StartupMode -ne 'DisableOnly') {
         Add-Type -Path (Join-Path $PSScriptRoot 'scripts\DesktopLaunch.cs')
     }
     $physicalExecutable = [CodexUsageTrayDesktop]::ResolvePhysicalPath($resolvedExecutable)
+    # A successful registry write says nothing about whether Windows will run
+    # this build. Leave the previous startup command alone until launch succeeds.
+    & (Join-Path $PSScriptRoot 'scripts\StartDesktopTray.ps1') -PhysicalExecutable $physicalExecutable
 }
 if ($StartupMode -ne 'Preserve') {
-    # StdRegProv accesses the real desktop registry, not the terminal's
-    # possible package overlay. No transient tray process is needed.
+    # StdRegProv accesses the desktop registry even in a packaged terminal.
     $registryArgs = @{
         hDefKey = [uint32]2147483649
         sSubKeyName = 'Software\Microsoft\Windows\CurrentVersion\Run'
@@ -69,53 +71,4 @@ if ($StartupMode -ne 'Preserve') {
 
 if ($StartupMode -eq 'DisableOnly') {
     Write-Host 'Desktop startup registration removed.'
-    return
 }
-$shell = $null
-$windows = $null
-$desktop = $null
-$desktopShell = $null
-try {
-    # A new Shell.Application alone can retain the caller's packaged context;
-    # FindWindowSW retrieves the existing Explorer desktop instead.
-    $shell = New-Object -ComObject Shell.Application
-    $windows = $shell.Windows()
-    $desktopHandle = 0
-    $desktop = $windows.FindWindowSW(0, 0, 8, [ref]$desktopHandle, 1)
-    if (-not $desktop) {
-        throw 'Explorer is not running in this session. Start the tray after signing in.'
-    }
-
-    $desktopShell = $desktop.Document.Application
-    $desktopShell.ShellExecute($physicalExecutable, '',
-        [System.IO.Path]::GetDirectoryName($physicalExecutable), 'open', 0)
-}
-finally {
-    foreach ($comObject in @($desktopShell, $desktop, $windows, $shell)) {
-        if ($null -ne $comObject) {
-            [System.Runtime.InteropServices.Marshal]::ReleaseComObject($comObject) | Out-Null
-        }
-    }
-}
-
-$deadline = [DateTime]::UtcNow.AddSeconds(10)
-do {
-    $tray = Get-CimInstance Win32_Process -Filter "Name = 'CodexUsageTray.exe'" |
-        Where-Object { $_.ExecutablePath -eq $physicalExecutable } |
-        Select-Object -First 1
-    if ($tray) { break }
-    Start-Sleep -Milliseconds 200
-} while ([DateTime]::UtcNow -lt $deadline)
-
-if ($tray) {
-    # A duplicate copy can appear briefly before discovering the mutex is
-    # owned elsewhere. Verify the observed process actually stays running.
-    Start-Sleep -Seconds 1
-    $tray = Get-CimInstance Win32_Process -Filter "ProcessId = $($tray.ProcessId)" |
-        Where-Object { $_.ExecutablePath -eq $physicalExecutable }
-}
-if (-not $tray -or [CodexUsageTrayDesktop]::InCallerJob([int]$tray.ProcessId)) {
-    throw 'An independent desktop tray process was not verified.'
-}
-
-Write-Host "Launched $physicalExecutable through Explorer (PID $($tray.ProcessId); terminal job: False)."
